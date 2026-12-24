@@ -14,10 +14,18 @@
 #include <string>
 
 
+typedef struct texture_asset_t texture_asset_t;
+
 struct texture_info_t {
   uint32_t width;
   uint32_t height;
 };
+
+texture_info_t
+import_texture(
+  texture_asset_t &asset,
+  const std::string &simple_name,
+  const std::string &target_dir);
 
 texture_info_t
 import_texture(

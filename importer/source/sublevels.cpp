@@ -24,6 +24,7 @@
 #include <library/string/cstring.h>
 #include <library/type_registry/type_registry.h>
 #include <loaders/loader_map.h>
+#include <loaders/loader_wad2.h>
 #include <material/bulk_material_asset.h>
 #include <material/indexed_material_asset.h>
 #include <material/material_asset.h>
@@ -96,7 +97,7 @@ import_map(
   const std::string &source_file,
   const std::string &target_dir)
 {
-  loader_map_data_t *map = load_map(source_file.c_str(), &g_default_allocator);
+  loader_map_data_t *map = load_map(source_file.c_str());
   std::string wad_name = get_simple_name(map->world.wad);
   std::string map_name = get_simple_name(source_file);
 
@@ -131,7 +132,7 @@ import_map(
 
   build_bvh(sublevel.bvh, sublevel.meshes, sublevel.transform);
 
-  free_map(map, &g_default_allocator);
+  free_map(map);
 
   write_to_file(
     target_dir,
@@ -400,9 +401,6 @@ extract_textures(
   texture_map_t &texture_map,
   std::string wad_file_relative)
 {
-  // TODO: remove ASAP, implement you own parser
-  static std::string tools_folder = "F:\\importer\\tools\\";
-
   // wad extraction directory
   std::string extraction_dir = source_file;
   auto iter = extraction_dir.find_last_of("\\/");
@@ -413,33 +411,38 @@ extract_textures(
   std::string wad_file = extraction_dir + ".wad";
   auto wad_canonical = std::filesystem::canonical(wad_file).string();
 
-  auto current_working_dir = std::filesystem::current_path();
-  ensure_clean_directory(extraction_dir);
-  std::filesystem::current_path(extraction_dir);
+  loader_wad2_data_t *wad2_data = load_wad2(wad_canonical.c_str());
 
-  // extract the wad into the directory
-  std::string buffer = tools_folder;
-  buffer += "qpakman -extract ";
-  buffer += wad_canonical;
-  system(buffer.c_str());
+  // convert and serialize the textures
+  texture_asset_t asset;
+  texture_asset_def(&asset);
+  cvector_setup2(&asset.buffer, uint8_t);
+  asset.format = TEXTURE_FORMAT_RGBA;
 
-  // restore working directory
-  std::filesystem::current_path(current_working_dir);
+  std::string path;
+  wad2_ctexture_t ctexture;
+  cvector_def(&ctexture.pixels);
+  for (uint32_t i = 0; i < wad2_data->miptexts.size; ++i) {
+    wad2_miptext_convert_def(
+      cvector_as(&wad2_data->miptexts, i, wad2_miptext_t), 0, &ctexture);
 
-  // remove '_fbr', qpakman appends '_fbr' to some textures after extraction.
-  // in addition it automatically replaces os unsafe tokens with substrings
-  // e.g: '*' becomes 'star_'.
-  auto extracted_files = get_all_files(extraction_dir);
-  for (const auto &file : extracted_files) {
-    std::string path = get_simple_name(file.u8string());
+    asset.width = ctexture.width;
+    asset.height = ctexture.height;
+    cvector_resize(&asset.buffer, ctexture.pixels.size);
+    memcpy(asset.buffer.data, ctexture.pixels.data, ctexture.pixels.size);
+
+    path = ctexture.name;
+    texture_info_t info = import_texture(asset, path, target_dir);
     auto sanitized = path;
+    // this is necessary, as the face entry has the prefix but not the postfix
     replace(sanitized, "_fbr", "");
-    texture_info_t info = import_texture(file.u8string().c_str(), target_dir);
     texture_map[sanitized] = { path, info };
   }
 
-  // cleanup
-  assert(std::filesystem::remove_all(extraction_dir));
+  texture_asset_cleanup(&asset, &g_default_allocator);
+  cvector_cleanup2(&ctexture.pixels);
+
+  free_wad2(wad2_data);
 }
 
 static

@@ -21,6 +21,20 @@
 
 texture_info_t
 import_texture(
+  texture_asset_t &asset,
+  const std::string &simple_name,
+  const std::string &target_dir)
+{
+  write_to_file(
+    target_dir,
+    &asset,
+    texture_asset_serialize, texture_asset_get_dir, simple_name, "bin");
+
+  return { asset.width, asset.height };
+}
+
+texture_info_t
+import_texture(
   const std::string &source_file,
   const std::string &target_dir)
 {
@@ -39,22 +53,9 @@ import_texture(
   asset.width = data->width;
   asset.height = data->height;
 
-  texture_info_t info = { data->width, data->height };
+  texture_info_t info = import_texture(
+    asset, get_simple_name(source_file), target_dir);
 
-  // serialize to file
-  binary_stream_t stream;
-  binary_stream_def(&stream);
-  binary_stream_setup(&stream, &g_default_allocator);
-  texture_asset_serialize(&asset, &stream);
-
-  std::string simple_name = get_simple_name(source_file);
-  std::string type_dir = texture_asset_get_dir();
-  std::string target_bin = target_dir + "\\" + type_dir;
-  ensure_directory(target_bin);
-  std::string target_file = target_bin + "\\" + simple_name + ".bin";
-  write_to_file(stream, target_file);
-
-  binary_stream_cleanup(&stream);
   free_png(data, &g_default_allocator);
   texture_asset_cleanup(&asset, &g_default_allocator);
 
